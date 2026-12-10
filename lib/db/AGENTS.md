@@ -8,7 +8,7 @@ This document provides implementation details for AI agents working on the `lib/
 
 ### File Organization
 
-- **[database.go](database.go)**: Database connection management, sharding logic
+- **[database.go](database.go)**: Database connection management (Postgres pool age limits), sharding logic
 - **[object.go](object.go)**: Object set initialization, table creation, type registration
 - **[analyze.go](analyze.go)**: `AnalyzeTablesMissingExpressionStats`, the post-DDL statistics check `prepare()` runs
 - **[where.go](where.go)**: Query builder implementation
@@ -1160,6 +1160,16 @@ early-return error path (see [Process vs Select](#process-vs-select) and
 [Select Operations](#select-operations)), so a leaked cursor can no longer
 outlive the call and starve every later, unrelated query on the same shard
 the way it could before this fix.
+
+The Postgres branch calls `limitConnAge`: `SetConnMaxIdleTime(5*time.Minute)`
+and `SetConnMaxLifetime(time.Hour)`. A server restart leaves dead idle
+connections in the pool. `database/sql` retries `driver.ErrBadConn` for its
+own calls, but a caller that pins a connection with `db.Conn` gets no retry,
+so without limits a dead idle connection could be handed to such a caller
+long after the restart. The limits apply only to connections in the pool: a
+connection already checked out is never closed by them, and its holder must
+drop it and get a new one. The SQLite branch has no server to restart and sets
+no age limits.
 
 ## Extension Points
 
