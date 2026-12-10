@@ -636,6 +636,6 @@ Common errors:
 
 ## Thread Safety
 
-- Connection pooling is handled by `database/sql`; Postgres pools close connections idle for 5 minutes or open for 1 hour, so the pool does not hand out dead connections left by a server restart (a connection already checked out is not affected)
+- Connection pooling is handled by `database/sql`; Postgres pools close connections idle for 5 minutes or open for 1 hour, so the pool does not keep handing out dead connections long after a server restart (a connection already checked out is not affected)
 - ObjectSet instances are safe to use concurrently
 - Lock operations provide synchronization across processes/instances
