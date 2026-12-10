@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"reflect"
 	"sync"
+	"time"
 
 	convAuth "github.com/sofmon/convention/lib/auth"
 	convCfg "github.com/sofmon/convention/lib/cfg"
@@ -35,15 +36,35 @@ type connection struct {
 
 type connections []connection
 
+// A server restart (maintenance, failover, major upgrade) leaves dead idle
+// connections in the pool. database/sql retries driver.ErrBadConn for pool
+// calls, but not on a pinned *sql.Conn (advisory locks), so a dead pinned
+// connection keeps failing until the process restarts. Recycling idle and old
+// connections bounds how long one can survive.
+const (
+	postgresConnMaxIdleTime = 5 * time.Minute
+	postgresConnMaxLifetime = time.Hour
+)
+
+func limitConnAge(db *sql.DB, maxIdleTime, maxLifetime time.Duration) {
+	db.SetConnMaxIdleTime(maxIdleTime)
+	db.SetConnMaxLifetime(maxLifetime)
+}
+
 func (conn connection) Open() (*sql.DB, error) {
 	switch conn.Engine {
 	case EnginePostgres:
-		return sql.Open(
+		db, err := sql.Open(
 			"postgres",
 			fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=require",
 				conn.Host, conn.Port, conn.Username, conn.Password, conn.Database,
 			),
 		)
+		if err != nil {
+			return nil, err
+		}
+		limitConnAge(db, postgresConnMaxIdleTime, postgresConnMaxLifetime)
+		return db, nil
 	case EngineSqlite3:
 		if conn.InMemory {
 			db, err := sql.Open("sqlite3", ":memory:")

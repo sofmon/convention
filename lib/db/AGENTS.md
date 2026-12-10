@@ -8,7 +8,7 @@ This document provides implementation details for AI agents working on the `lib/
 
 ### File Organization
 
-- **[database.go](database.go)**: Database connection management, sharding logic
+- **[database.go](database.go)**: Database connection management (Postgres pool age limits), sharding logic
 - **[object.go](object.go)**: Object set initialization, table creation, type registration
 - **[analyze.go](analyze.go)**: `AnalyzeTablesMissingExpressionStats`, the post-DDL statistics check `prepare()` runs
 - **[where.go](where.go)**: Query builder implementation
@@ -1142,6 +1142,13 @@ would otherwise revert the pool to unlimited and make the callback-racer
 tests in mutate_test.go (`Mutate`'s and `MutateOrInsert`'s conflict/race
 sub-tests) order-dependent, since they rely on an out-of-band write during
 `fn` landing on the same connection the combinator itself is using.
+
+The Postgres branch calls `limitConnAge`: `SetConnMaxIdleTime(5*time.Minute)`
+and `SetConnMaxLifetime(time.Hour)`. A server restart leaves dead idle
+connections in the pool; `database/sql` retries `driver.ErrBadConn` for pool
+calls but not on a pinned `*sql.Conn` (advisory locks), so a dead pinned
+connection would fail until the process restarted. The SQLite branch has no
+server to restart and sets no age limits.
 
 The flip side of the cap: DB work issued from *inside* a held-connection
 window — a `Process`/`ProcessWithMetadata` callback, or a compute hook
