@@ -37,10 +37,11 @@ type connection struct {
 type connections []connection
 
 // A server restart (maintenance, failover, major upgrade) leaves dead idle
-// connections in the pool. database/sql retries driver.ErrBadConn for pool
-// calls, but not on a pinned *sql.Conn (advisory locks), so a dead pinned
-// connection keeps failing until the process restarts. Recycling idle and old
-// connections bounds how long one can survive.
+// connections in the pool. database/sql retries driver.ErrBadConn for its own
+// calls, but a caller that pins one with db.Conn gets no retry. Closing idle
+// and old connections stops the pool from handing out a dead one long after a
+// restart. A connection already checked out is never closed by these limits;
+// its holder must drop it and get a new one.
 const (
 	postgresConnMaxIdleTime = 5 * time.Minute
 	postgresConnMaxLifetime = time.Hour

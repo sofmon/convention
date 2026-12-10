@@ -1145,10 +1145,13 @@ sub-tests) order-dependent, since they rely on an out-of-band write during
 
 The Postgres branch calls `limitConnAge`: `SetConnMaxIdleTime(5*time.Minute)`
 and `SetConnMaxLifetime(time.Hour)`. A server restart leaves dead idle
-connections in the pool; `database/sql` retries `driver.ErrBadConn` for pool
-calls but not on a pinned `*sql.Conn` (advisory locks), so a dead pinned
-connection would fail until the process restarted. The SQLite branch has no
-server to restart and sets no age limits.
+connections in the pool. `database/sql` retries `driver.ErrBadConn` for its
+own calls, but a caller that pins a connection with `db.Conn` gets no retry,
+so without limits a dead idle connection could be handed to such a caller
+long after the restart. The limits apply only to connections in the pool: a
+connection already checked out is never closed by them, and its holder must
+drop it and get a new one. The SQLite branch has no server to restart and sets
+no age limits.
 
 The flip side of the cap: DB work issued from *inside* a held-connection
 window — a `Process`/`ProcessWithMetadata` callback, or a compute hook
