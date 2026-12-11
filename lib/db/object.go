@@ -221,54 +221,7 @@ func (os *objectSet[objT, idT, shardKeyT]) prepare() (err error) {
 	historyTableName := runtimeTableName + historySuffix
 	lockTableName := runtimeTableName + lockSuffix
 
-	createScript := `CREATE TABLE IF NOT EXISTS "` + runtimeTableName + `" (
-"id" text PRIMARY KEY,
-"created_at" timestamp NOT NULL,
-"created_by" text NOT NULL,
-"updated_at" timestamp NOT NULL,
-"updated_by" text NOT NULL,
-"object" JSONB NULL`
-
-	if os.textSearch {
-		createScript += `,
-"text_search" tsvector GENERATED ALWAYS AS (jsonb_to_tsvector('english', "object", '["all"]')) STORED`
-	}
-
-	createScript += `
-);
-CREATE TABLE IF NOT EXISTS "` + historyTableName + `" (
-"id" text NOT NULL,
-"created_at" timestamp NOT NULL,
-"created_by" text NOT NULL,
-"updated_at" timestamp NOT NULL,
-"updated_by" text NOT NULL,
-"object" JSONB NULL
-);
-CREATE TABLE IF NOT EXISTS "` + lockTableName + `" (
-"id" text PRIMARY KEY,
-"created_at" timestamp NOT NULL,
-"description" text NOT NULL
-);
-`
-
-	if len(os.indexes) != 0 {
-		// One-time cleanup of the always-NULL GIN index a previous version of
-		// WithIndexes created under the object type name; the corrected btree
-		// indexes below use different (hashed) names, so this self-heals on the
-		// first prepare after upgrade. No-op where it never existed.
-		createScript += `DROP INDEX IF EXISTS "` + runtimeTableName + `_` + os.objType.Name() + `";
-`
-	}
-
-	for _, index := range os.indexes {
-		createScript += jsonIndexStatement(runtimeTableName, index)
-	}
-
-	if os.textSearch {
-		createScript += `CREATE INDEX IF NOT EXISTS "` + runtimeTableName + `_` + textSearchIndex + `"
-ON "` + runtimeTableName + `" USING gin ("text_search");
-`
-	}
+	createScript := os.createScript(runtimeTableName, historyTableName, lockTableName)
 
 	for _, entries := range tenantDBs {
 		for _, entry := range entries {
@@ -295,6 +248,59 @@ ON "` + runtimeTableName + `" USING gin ("text_search");
 	registered = true
 
 	return
+}
+
+func (os *objectSet[objT, idT, shardKeyT]) createScript(runtimeTableName, historyTableName, lockTableName string) string {
+	script := `CREATE TABLE IF NOT EXISTS "` + runtimeTableName + `" (
+"id" text PRIMARY KEY,
+"created_at" timestamp NOT NULL,
+"created_by" text NOT NULL,
+"updated_at" timestamp NOT NULL,
+"updated_by" text NOT NULL,
+"object" JSONB NULL`
+
+	if os.textSearch {
+		script += `,
+"text_search" tsvector GENERATED ALWAYS AS (jsonb_to_tsvector('english', "object", '["all"]')) STORED`
+	}
+
+	script += `
+);
+CREATE TABLE IF NOT EXISTS "` + historyTableName + `" (
+"id" text NOT NULL,
+"created_at" timestamp NOT NULL,
+"created_by" text NOT NULL,
+"updated_at" timestamp NOT NULL,
+"updated_by" text NOT NULL,
+"object" JSONB NULL
+);
+CREATE TABLE IF NOT EXISTS "` + lockTableName + `" (
+"id" text PRIMARY KEY,
+"created_at" timestamp NOT NULL,
+"description" text NOT NULL
+);
+`
+
+	if len(os.indexes) != 0 {
+		// One-time cleanup of the always-NULL GIN index a previous version of
+		// WithIndexes created under the object type name; the corrected btree
+		// indexes below use different (hashed) names, so this self-heals on the
+		// first prepare after upgrade. No-op where it never existed.
+		script += `DROP INDEX IF EXISTS "` + runtimeTableName + `_` + os.objType.Name() + `";
+`
+	}
+
+	for _, index := range os.indexes {
+		script += jsonIndexStatement(runtimeTableName, index)
+	}
+
+	if os.textSearch {
+		script += `CREATE INDEX IF NOT EXISTS "` + runtimeTableName + `_` + textSearchIndex + `"
+ON "` + runtimeTableName + `" USING gin ("text_search");
+`
+	}
+
+	return script
 }
 
 func (os objectSet[objT, idT, shardKeyT]) Tenant(tenant convAuth.Tenant) TenantObjectSet[objT, idT, shardKeyT] {
