@@ -27,8 +27,12 @@ func textSearchCreateScript(t *testing.T, textSearch bool) string {
 func Test_createScript_textSearchColumnIsStored(t *testing.T) {
 	script := textSearchCreateScript(t, true)
 
+	runtimeTable, _, found := strings.Cut(script, "\n);")
+	if !found {
+		t.Fatalf("no CREATE TABLE statement in script:\n%s", script)
+	}
 	const column = `"text_search" tsvector GENERATED ALWAYS AS (jsonb_to_tsvector('english', "object", '["all"]')) STORED`
-	if !strings.Contains(script, column+"\n);") {
+	if !strings.Contains(runtimeTable, column) {
 		t.Fatalf("runtime table must declare the text_search column as\n%s\ngot:\n%s", column, script)
 	}
 	if !strings.Contains(script, `USING gin ("text_search")`) {
